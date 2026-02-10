@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <title>Synaptrons - AI Mental Health Assistant</title>
+        <link rel="stylesheet" href="style.css">
+    </head>
+<body>
+  <div id="chat-container">
+    <div id="header">
+      <div class="logo-container">
+        <div class="logo">
+          <div class="synapse-circle"></div>
+          <div class="synapse-pulse"></div>
+          <div class="synapse-connections">
+            <div class="connection"></div>
+            <div class="connection"></div>
+            <div class="connection"></div>
+          </div>
+        </div>
+        <h1>Synaptrons</h1>
+      </div>
+      <div class="header-actions">
+        <span id="user-email" class="user-email"></span>
+        <button id="logout-button" class="logout-button">Logout</button>
+      </div>
+    </div>
+    <div id="chat-box">
+      <!-- Messages will appear here -->
+    </div>
+
+    <div id="quick-actions" class="quick-actions-container">
+      <div class="quick-actions-label">Quick questions:</div>
+      <div class="quick-actions-buttons">
+        <button class="quick-action-btn">I am feeling low.</button>
+        <button class="quick-action-btn">How to manage stress?</button>
+        <button class="quick-action-btn">Am I depressed?</button>
+        <button class="quick-action-btn">Anxiety coping strategies</button>
+      </div>
+    </div>
+
+    <div id="input-area">
+      <input type="text" id="user-input" placeholder="What's on your mind?" />
+      <button id="send-button">
+        <span class="send-icon">➤</span>
+      </button>
+    </div>
+  </div>
+  <script src="script.js"></script>
+</body>
+</html>
