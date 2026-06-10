@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Synaptrons - Sign In / Sign Up</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body class="auth-body">
+    <div class="auth-container">
+        <div class="auth-header">
+            <div class="logo-container">
+                <div class="logo">
+                    <div class="synapse-circle"></div>
+                    <div class="synapse-pulse"></div>
+                    <div class="synapse-connections">
+                        <div class="connection"></div>
+                        <div class="connection"></div>
+                        <div class="connection"></div>
+                    </div>
+                </div>
+                <h1>Synaptrons</h1>
+            </div>
+            <p class="auth-subtitle">Your Mental Health Support Assistant</p>
+        </div>
+
+        <!-- Sign In Form -->
+        <div id="signin-form" class="auth-form active">
+            <h2>Sign In</h2>
+            <form id="signin-form-element">
+                <div class="form-group">
+                    <label for="signin-email">Email</label>
+                    <input type="email" id="signin-email" required placeholder="Enter your email">
+                </div>
+                <div class="form-group">
+                    <label for="signin-password">Password</label>
+                    <input type="password" id="signin-password" required placeholder="Enter your password">
+                </div>
+                <div id="signin-error" class="error-message"></div>
+                <button type="submit" class="auth-button">Sign In</button>
+            </form>
+            <p class="auth-switch">
+                Don't have an account? <a href="#" id="switch-to-signup">Sign Up</a>
+            </p>
+        </div>
+
+        <!-- Sign Up Form - Step 1 -->
+        <div id="signup-form" class="auth-form">
+            <h2>Sign Up</h2>
+            <div class="step-indicator">
+                <span class="step active" id="step-1-indicator">1</span>
+                <span class="step-line"></span>
+                <span class="step" id="step-2-indicator">2</span>
+            </div>
+            
+            <form id="signup-step1" class="signup-step active">
+                <h3>Account Information</h3>
+                <div class="form-group">
+                    <label for="signup-email">Email</label>
+                    <input type="email" id="signup-email" required placeholder="Enter your email">
+                </div>
+                <div class="form-group">
+                    <label for="signup-password">Password</label>
+                    <input type="password" id="signup-password" required placeholder="Create a password" minlength="6">
+                    <small class="form-hint">Minimum 6 characters</small>
+                </div>
+                <div class="form-group">
+                    <label for="signup-confirm-password">Confirm Password</label>
+                    <input type="password" id="signup-confirm-password" required placeholder="Confirm your password">
+                </div>
+                <div id="signup-step1-error" class="error-message"></div>
+                <button type="submit" class="auth-button">Next</button>
+            </form>
+
+            <!-- Sign Up Form - Step 2 -->
+            <form id="signup-step2" class="signup-step">
+                <h3>Personal Information</h3>
+                <div class="form-group">
+                    <label for="signup-name">Full Name</label>
+                    <input type="text" id="signup-name" required placeholder="Enter your full name">
+                </div>
+                <div class="form-group">
+                    <label for="signup-contact">Contact Number</label>
+                    <input type="tel" id="signup-contact" required placeholder="Enter your contact number">
+                </div>
+                <div class="form-group">
+                    <label for="signup-location">Location</label>
+                    <input type="text" id="signup-location" required placeholder="Enter your location">
+                </div>
+                <div class="form-group">
+                    <label for="signup-emergency-contact">Emergency Contact</label>
+                    <input type="text" id="signup-emergency-contact" required placeholder="Name and phone number">
+                    <small class="form-hint">Include name and phone number</small>
+                </div>
+                <div id="signup-step2-error" class="error-message"></div>
+                <div class="form-buttons">
+                    <button type="button" class="auth-button secondary" id="back-to-step1">Back</button>
+                    <button type="submit" class="auth-button">Sign Up</button>
+                </div>
+            </form>
+
+            <p class="auth-switch">
+                Already have an account? <a href="#" id="switch-to-signin">Sign In</a>
+            </p>
+        </div>
+    </div>
+    <script src="auth.js"></script>
+</body>
+</html>
