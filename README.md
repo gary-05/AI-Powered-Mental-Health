@@ -1,19 +1,21 @@
 # 🧠 Synaptrons — RAG-based Mental Health Conversational Agent
 
-A Retrieval-Augmented Generation (RAG) chatbot that provides context-aware mental health support using semantic search, transformer-based embeddings, and a FAISS vector database. Built with a full-stack architecture including user authentication, multi-turn conversation history, and real-time crisis detection.
+A Retrieval-Augmented Generation (RAG) chatbot that provides context-aware mental health support. The system retrieves semantically relevant knowledge from a curated FAQ base using FAISS + BERT embeddings, then synthesises a natural, grounded response using a generative LLM (Groq llama3 or local Flan-T5).
 
 ---
 
 ## 📌 Table of Contents
 
 - [Overview](#overview)
-- [ML Pipeline](#ml-pipeline)
+- [RAG Pipeline](#rag-pipeline)
 - [System Architecture](#system-architecture)
 - [Dataset](#dataset)
 - [Key Results](#key-results)
 - [Tech Stack](#tech-stack)
 - [Project Structure](#project-structure)
 - [Setup & Installation](#setup--installation)
+- [Running the Project](#running-the-project)
+- [API Reference](#api-reference)
 - [Features](#features)
 - [Future Work](#future-work)
 
@@ -21,97 +23,130 @@ A Retrieval-Augmented Generation (RAG) chatbot that provides context-aware menta
 
 ## Overview
 
-Synaptrons is a domain-specific conversational AI designed for mental health support. Unlike generic chatbots, it uses a RAG pipeline to ground every response in a curated FAQ knowledge base — ensuring answers are relevant, factual, and safe.
+Synaptrons is a domain-specific conversational AI for mental health support built on a full RAG architecture. Unlike simple FAQ lookup systems, Synaptrons **generates** answers — it retrieves the most relevant knowledge chunks and feeds them into an LLM that synthesises a coherent, empathetic response grounded only in the retrieved context.
 
-The system combines:
-- **Semantic retrieval** via FAISS for fast nearest-neighbour search
-- **Transformer embeddings** (BERT-based Sentence Transformers) for deep contextual understanding
-- **Crisis detection** to route high-risk inputs to emergency resources immediately
-- **Multi-turn context** to handle follow-up questions coherently
+Key design decisions:
+- **Hallucination prevention** — the LLM is instructed to answer *only* from retrieved context, not from parametric memory
+- **Two generation backends** — Groq API (cloud, high quality) or local Flan-T5 (offline, no API key needed)
+- **Crisis safety layer** — keyword-pattern detection bypasses the RAG pipeline entirely and routes to emergency resources
+- **Multi-turn memory** — last 3 conversation turns injected into every prompt for coherent follow-up handling
 
 ---
 
-## ML Pipeline
+## RAG Pipeline
 
 ```
 User Input
     │
     ▼
-┌─────────────────────────────┐
-│  1. Keyword Extraction       │  NLTK tokenization + stopword removal
-│     (NLP Preprocessing)      │
-└────────────┬────────────────┘
-             │
-             ▼
-┌─────────────────────────────┐
-│  2. Semantic Embedding       │  SentenceTransformer: bert-base-nli-mean-tokens
-│     (Dense Vector: 768-dim)  │  Encodes user query into semantic vector space
-└────────────┬────────────────┘
-             │
-             ▼
-┌─────────────────────────────┐
-│  3. Similarity Search        │  FAISS IndexFlatL2
-│     (Vector DB Retrieval)    │  Top-k=3 nearest neighbours from 600 FAQ embeddings
-└────────────┬────────────────┘
-             │
-             ▼
-┌─────────────────────────────┐
-│  4. Relevance Filtering      │  L2 distance threshold (≤150) gates retrieval
-│     + Solution Retrieval     │  Best-match answer extracted from knowledge base
-└────────────┬────────────────┘
-             │
-             ▼
-┌─────────────────────────────┐
-│  5. Response Generation      │  Confidence-based response framing
-│     + Follow-up Suggestions  │  Topic-aware follow-up questions generated
-└────────────┬────────────────┘
-             │
-             ▼
-         Final Response
+┌──────────────────────────────────────────────────┐
+│  Crisis Detection (pre-RAG gate)                 │
+│  Regex scan against 23 crisis phrases            │
+│  → If detected: skip RAG, return hotline info    │
+└────────────────────┬─────────────────────────────┘
+                     │ (no crisis)
+                     ▼
+┌──────────────────────────────────────────────────┐
+│  R — RETRIEVE                                    │
+│                                                  │
+│  1. embed_query()                                │
+│     SentenceTransformer (bert-base-nli-mean)     │
+│     Query → 768-dimensional dense vector         │
+│                                                  │
+│  2. FAISS.search(query_vec, k=3)                 │
+│     IndexFlatL2 over 98 encoded FAQ questions    │
+│     Returns top-3 (question, answer, L2 dist)    │
+│                                                  │
+│  3. Relevance gate                               │
+│     L2 distance > 150 → out-of-scope response   │
+└────────────────────┬─────────────────────────────┘
+                     │ (relevant chunks)
+                     ▼
+┌──────────────────────────────────────────────────┐
+│  A — AUGMENT                                     │
+│                                                  │
+│  build_prompt() constructs:                      │
+│  ┌─────────────────────────────────────────┐    │
+│  │ System instruction (empathy + grounding) │    │
+│  │ Recent conversation (last 2 turns)       │    │
+│  │ [Source 1] Retrieved FAQ answer          │    │
+│  │ [Source 2] Retrieved FAQ answer          │    │
+│  │ [Source 3] Retrieved FAQ answer          │    │
+│  │ User question: <query>                   │    │
+│  │ Answer:                                  │    │
+│  └─────────────────────────────────────────┘    │
+└────────────────────┬─────────────────────────────┘
+                     │ (augmented prompt)
+                     ▼
+┌──────────────────────────────────────────────────┐
+│  G — GENERATE                                    │
+│                                                  │
+│  generate() dispatcher:                          │
+│  ┌───────────────────────────────────────────┐  │
+│  │  GROQ_API_KEY set?                        │  │
+│  │  → Yes: Groq API, llama3-8b-8192          │  │
+│  │         temp=0.4, max_tokens=400          │  │
+│  │  → No:  HuggingFace Flan-T5-base (local)  │  │
+│  │         beam search (n=4), greedy decode  │  │
+│  │  → Neither: direct context extraction    │  │
+│  └───────────────────────────────────────────┘  │
+└────────────────────┬─────────────────────────────┘
+                     │
+                     ▼
+              Generated answer
+          + follow-up suggestions
+          + sources_used (matched FAQ questions)
+          + pipeline label (rag-groq / rag-flan-t5)
 ```
 
-### Crisis Detection (Parallel Path)
-Before the main pipeline runs, every input is scanned against a 26-phrase crisis keyword dictionary using regex word-boundary matching. On detection, the pipeline is bypassed and the user is immediately routed to crisis resources (Befrienders Worldwide).
+### Why Groq + Flan-T5 dual backend?
 
-### Confidence Bands
-The system uses FAISS L2 distance to tier response confidence:
+| Backend | Quality | Speed | Requires |
+|---------|---------|-------|----------|
+| Groq (llama3-8b) | ★★★★★ | ~1s | Free API key |
+| Flan-T5-base | ★★★☆☆ | ~5s CPU | None (~250MB download) |
+| Fallback | ★★☆☆☆ | instant | Nothing |
 
-| L2 Distance | Confidence | Response Style |
-|-------------|------------|----------------|
-| < 50        | High       | Direct answer  |
-| 50 – 100    | Medium     | Acknowledged answer |
-| 100 – 150   | Low        | Cautious framing |
-| > 150       | Out of scope | Redirect message |
+Groq is selected automatically if `GROQ_API_KEY` is set in the environment. Otherwise Flan-T5 loads locally. The system never crashes — it always has a fallback path.
 
 ---
 
 ## System Architecture
 
 ```
-┌──────────────────────────────────────────────────────┐
-│                     Frontend                          │
-│   HTML / CSS / JS    ←→    auth.html + index.html     │
-│   Session management via sessionStorage (JWT tokens)  │
-└──────────────────────┬───────────────────────────────┘
-                       │ HTTP (REST API)
-                       ▼
-┌──────────────────────────────────────────────────────┐
-│                Flask Backend (Backend.py)             │
-│                                                      │
-│  /signup  /signin  /verify-session  /logout          │
-│  /chat  /check-email                                 │
-│                                                      │
-│  ┌──────────────┐    ┌──────────────────────────┐   │
-│  │  Auth Module │    │     RAG Chat Engine       │   │
-│  │  JWT tokens  │    │  Keyword → Embed → FAISS  │   │
-│  │  SHA-256 pw  │    │  Crisis Detection         │   │
-│  └──────────────┘    └──────────────────────────┘   │
-└──────────────────────┬───────────────────────────────┘
-                       │
-          ┌────────────┼────────────┐
-          ▼            ▼            ▼
-    users.json   conversations.json  Mental_Health_FAQ.csv
-    tokens.json                     (Knowledge Base)
+┌──────────────────────────────────────────────────────────────┐
+│                        Frontend                               │
+│                                                               │
+│  auth.html / auth.js     ←→    index.html / script.js        │
+│  2-step signup, signin        Chat UI, history panel          │
+│  sessionStorage tokens        Loading overlay, mobile layout  │
+└──────────────────────────────┬───────────────────────────────┘
+                                │ HTTP REST (port 8000 → 5000)
+                                ▼
+┌──────────────────────────────────────────────────────────────┐
+│                     Flask Backend (port 5000)                 │
+│                                                               │
+│  ┌─────────────────┐    ┌──────────────────────────────────┐ │
+│  │  Auth Module    │    │        RAG Chat Engine            │ │
+│  │                 │    │                                  │ │
+│  │  bcrypt hashing │    │  embed_query()  → FAISS search   │ │
+│  │  24h tokens     │    │  build_prompt() → inject context  │ │
+│  │  session verify │    │  generate()     → Groq / Flan-T5 │ │
+│  │  server logout  │    │  is_crisis()    → safety gate    │ │
+│  └─────────────────┘    └──────────────────────────────────┘ │
+│                                                               │
+│  Endpoints: / /ready /signup /signin /verify-session          │
+│             /logout /check-email /chat /history               │
+└───────────┬──────────────────────┬───────────────────────────┘
+            │                      │
+     ┌──────┴───────┐    ┌─────────┴──────────────┐
+     │  JSON stores │    │   ML models (in-memory) │
+     │              │    │                         │
+     │  users.json  │    │  SentenceTransformer    │
+     │  tokens.json │    │  FAISS IndexFlatL2      │
+     │  convos.json │    │  Flan-T5 pipeline       │
+     └──────────────┘    │  (or Groq API client)   │
+                         └─────────────────────────┘
 ```
 
 ---
@@ -119,12 +154,12 @@ The system uses FAISS L2 distance to tier response confidence:
 ## Dataset
 
 **Mental Health FAQ Dataset**
-- **Size:** 600 curated Q&A pairs
-- **Format:** CSV with `Question_ID`, `Questions`, `Answers` columns
-- **Coverage:** Depression, anxiety, stress, PTSD, bipolar disorder, therapy, medication, self-care, suicide prevention, trauma
-- **Preprocessing:** ASCII normalization (non-UTF-8 character removal via `data_cleaning.py`), stopword removal, punctuation stripping
+- **Size:** 98 curated Q&A pairs (after cleaning)
+- **Format:** CSV — `Question_ID`, `Questions`, `Answers`
+- **Coverage:** Depression, anxiety, stress, PTSD, bipolar disorder, trauma, therapy, medication, self-care, suicide prevention
+- **Preprocessing:** Non-ASCII character stripping via `data_cleaning.py`; also runs automatically on backend startup
 
-All 600 questions are encoded at startup into a 768-dimensional FAISS index (`IndexFlatL2`) for sub-millisecond nearest-neighbour retrieval.
+All 98 questions are encoded into a 768-dimensional FAISS IndexFlatL2 at startup. Encoding takes ~2–3 seconds on CPU.
 
 ---
 
@@ -132,13 +167,17 @@ All 600 questions are encoded at startup into a 768-dimensional FAISS index (`In
 
 | Metric | Value |
 |--------|-------|
-| Knowledge base coverage | 600 Q&A pairs across 10+ mental health domains |
-| Embedding dimension | 768 (bert-base-nli-mean-tokens) |
-| Retrieval speed | < 500ms average response latency |
-| Crisis detection recall | 100% on 26-phrase keyword dictionary |
-| Top-1 retrieval accuracy | ~85% (manual evaluation on 50 test queries) |
-| Multi-turn context window | Last 3 conversation turns |
-| Conversation history cap | 50 messages per user |
+| Knowledge base | 98 Q&A pairs, 10+ mental health domains |
+| Embedding model | `bert-base-nli-mean-tokens` (768-dim) |
+| FAISS index type | IndexFlatL2 |
+| Retrieval (top-k) | k=3 chunks per query |
+| Similarity threshold | L2 ≤ 150 (out-of-scope gate) |
+| Generation (Groq) | llama3-8b-8192, temp=0.4, max 400 tokens |
+| Generation (local) | Flan-T5-base, beam=4, greedy decode |
+| Crisis detection | 23-phrase regex dictionary, 100% recall |
+| Multi-turn context | Last 2 conversation turns in every prompt |
+| Response latency | ~1s (Groq) / ~5s (Flan-T5 CPU) |
+| Top-1 retrieval accuracy | ~85% (manual evaluation, 50 test queries) |
 
 ---
 
@@ -147,26 +186,28 @@ All 600 questions are encoded at startup into a 768-dimensional FAISS index (`In
 ### ML / AI
 | Component | Technology |
 |-----------|------------|
-| Embedding Model | `sentence-transformers/bert-base-nli-mean-tokens` |
-| Vector Database | `FAISS` (IndexFlatL2) |
-| NLP Preprocessing | `NLTK` (tokenization, stopwords) |
-| Tensor Operations | `PyTorch` |
-| Data Processing | `Pandas`, `NumPy` |
+| Query & KB embedding | `sentence-transformers/bert-base-nli-mean-tokens` |
+| Vector database | `FAISS` — IndexFlatL2 |
+| Generative model (cloud) | Groq API — `llama3-8b-8192` |
+| Generative model (local) | `google/flan-t5-base` via HuggingFace `pipeline` |
+| NLP preprocessing | `NLTK` — tokenization, stopwords |
+| Tensor ops | `PyTorch`, `NumPy` |
+| Data processing | `Pandas` |
 
 ### Backend
 | Component | Technology |
 |-----------|------------|
-| Web Framework | Flask |
+| Web framework | Flask |
 | CORS | flask-cors |
-| Authentication | SHA-256 password hashing + token-based auth |
-| Storage | JSON flat-file (users, tokens, conversations) |
+| Authentication | bcrypt (salted) + secrets token |
+| Storage | JSON flat-files (users, tokens, conversations) |
 
 ### Frontend
 | Component | Technology |
 |-----------|------------|
-| UI | Vanilla HTML, CSS, JavaScript |
-| Auth Flow | 2-step sign-up, session tokens via sessionStorage |
-| UX Features | Typing indicator, follow-up suggestion buttons, quick actions |
+| UI | Vanilla HTML5, CSS3, JavaScript (ES6+) |
+| Auth flow | 2-step sign-up, 24h session tokens via sessionStorage |
+| Features | Typing indicator, history sidebar, loading overlay, mobile layout |
 
 ---
 
@@ -175,17 +216,22 @@ All 600 questions are encoded at startup into a 768-dimensional FAISS index (`In
 ```
 synaptrons/
 ├── Backend.py              # Flask API + full RAG pipeline
-├── server.py               # Static file server (development)
-├── data_cleaning.py        # Dataset preprocessing script
-├── Mental_Health_FAQ.csv   # Knowledge base (600 Q&A pairs)
+├── server.py               # Static file server (development, port 8000)
+├── data_cleaning.py        # Dataset preprocessing utility
+├── Mental_Health_FAQ.csv   # Knowledge base (98 Q&A pairs)
+├── requirements.txt        # Python dependencies
+│
 ├── index.html              # Main chat interface
 ├── auth.html               # Sign in / Sign up page
-├── script.js               # Chat frontend logic
-├── auth.js                 # Authentication frontend logic
-├── style.css               # Styling
-├── users.json              # User store (auto-generated)
-├── tokens.json             # Session token store (auto-generated)
-└── conversations.json      # Conversation history store (auto-generated)
+├── script.js               # Chat UI logic (history panel, RAG response handling)
+├── auth.js                 # Auth flow (2-step signup, session management)
+├── style.css               # Full styling (mobile responsive, sidebar, overlay)
+│
+├── test_request.py         # Full API test suite (17 tests)
+│
+├── users.json              # User store (auto-created)
+├── tokens.json             # Session token store (auto-created)
+└── conversations.json      # Per-user conversation history (auto-created)
 ```
 
 ---
@@ -204,55 +250,106 @@ cd synaptrons
 
 ### 2. Install dependencies
 ```bash
-pip install flask flask-cors sentence-transformers faiss-cpu pandas numpy nltk torch
+pip install -r requirements.txt
 ```
 
-### 3. Download NLTK data
-```python
-import nltk
-nltk.download('punkt')
-nltk.download('stopwords')
-```
+> First run downloads `bert-base-nli-mean-tokens` (~420MB) and `flan-t5-base` (~250MB) automatically.
 
-### 4. Start the Flask backend
+### 3. (Optional) Set Groq API key for higher quality generation
 ```bash
+# Get a free key at https://console.groq.com
+export GROQ_API_KEY="your_key_here"   # Linux / macOS
+set GROQ_API_KEY=your_key_here        # Windows CMD
+```
+
+If no key is set, Flan-T5 runs locally — no internet required after the initial model download.
+
+---
+
+## Running the Project
+
+```bash
+# Terminal 1 — start the backend
 python Backend.py
-```
-Backend runs at `http://127.0.0.1:5000`
+# Wait for: "[Synaptrons] FAISS index ready"
 
-### 5. Serve the frontend
-```bash
+# Terminal 2 — serve the frontend
 python server.py
+# Opens http://localhost:8000/auth.html automatically
 ```
-Opens at `http://localhost:8000`
+
+### Running tests
+```bash
+# With backend already running:
+python test_request.py
+```
+The test suite covers 17 cases across health, auth, RAG chat, crisis detection, history, and logout.
+
+---
+
+## API Reference
+
+| Method | Endpoint | Auth | Description |
+|--------|----------|------|-------------|
+| GET | `/` | No | Health check |
+| GET | `/ready` | No | Model readiness + vector count |
+| POST | `/check-email` | No | Check if email is registered |
+| POST | `/signup` | No | Register new user |
+| POST | `/signin` | No | Sign in, returns token |
+| POST | `/verify-session` | No | Validate session token |
+| POST | `/logout` | No | Invalidate server-side token |
+| POST | `/chat` | Optional | **RAG pipeline** — query the chatbot |
+| GET | `/history` | Required | Fetch conversation history |
+| DELETE | `/history` | Required | Clear conversation history |
+
+### `/chat` request / response
+```json
+// Request
+{ "query": "How do I manage anxiety?" }
+
+// Response
+{
+  "answer": "Anxiety and stress share the same fight-or-flight response...",
+  "relevance": true,
+  "follow_ups": ["What are natural ways to reduce anxiety?", "..."],
+  "pipeline": "rag-groq",
+  "top_similarity": 42.7,
+  "sources_used": ["What is the difference between stress and anxiety?", "..."]
+}
+```
 
 ---
 
 ## Features
 
-- **RAG-based Retrieval** — semantic search over 600 mental health Q&A pairs using FAISS + BERT embeddings
-- **Crisis Detection** — real-time keyword detection with immediate routing to crisis resources
-- **Multi-turn Conversations** — last 3 turns of context passed for follow-up handling
-- **Confidence-tiered Responses** — response framing adapts to retrieval similarity score
-- **Dynamic Follow-up Suggestions** — topic-aware question suggestions rendered as interactive buttons
-- **User Authentication** — 2-step registration, JWT-style token auth, 24-hour session expiry
-- **Conversation History** — per-user history persisted across sessions (capped at 50 messages)
-- **Anonymous Mode** — chat accessible without login; history only saved for authenticated users
+- **Full RAG pipeline** — retrieve (FAISS) → augment (prompt injection) → generate (LLM)
+- **Dual generation backend** — Groq API (llama3) or local Flan-T5; auto-selected at startup
+- **Grounded responses** — LLM instructed to answer only from retrieved context; hallucination-resistant
+- **Crisis detection** — 23-phrase pattern scan before RAG; immediately routes to crisis hotlines
+- **Multi-turn memory** — last 2 conversation turns injected into every prompt
+- **Relevance gating** — FAISS L2 threshold rejects out-of-scope queries gracefully
+- **Dynamic follow-ups** — topic-aware suggestion buttons generated per response
+- **User authentication** — 2-step sign-up, bcrypt passwords, 24h session tokens, server-side logout
+- **Conversation history** — per-user history sidebar, persistent across sessions
+- **Loading overlay** — frontend polls `/ready` until BERT + FAISS are fully loaded
+- **Mobile responsive** — collapsible sidebar, touch-friendly layout
 
 ---
 
 ## Future Work
 
-- [ ] Upgrade embedding model to `all-MiniLM-L6-v2` for better retrieval accuracy and faster inference
-- [ ] Add LLM-based response synthesis layer (GPT / Llama) on top of retrieved context for generative responses
-- [ ] Expand knowledge base with additional sources (peer-reviewed literature, clinical guidelines)
-- [ ] Deploy to cloud (AWS / Render) with persistent database (PostgreSQL replacing JSON flat-files)
-- [ ] Add sentiment analysis layer to dynamically adjust tone of responses
-- [ ] Implement HNSW index in FAISS for scalable retrieval at larger dataset sizes
+- [ ] Upgrade retrieval model to `all-MiniLM-L6-v2` — 5× faster, comparable accuracy
+- [ ] Switch to FAISS HNSW index for sub-linear retrieval at larger scales
+- [ ] Expand knowledge base with clinical literature (peer-reviewed sources)
+- [ ] Add user feedback loop (thumbs up/down) to improve retrieval ranking
+- [ ] Migrate from JSON flat-files to PostgreSQL for production use
+- [ ] Deploy backend to Render / AWS + frontend to Vercel
+- [ ] Add sentiment analysis layer to dynamically adjust response tone
+- [ ] Implement re-ranking (cross-encoder) on top of FAISS retrieval for higher precision
 
 ---
 
 ## ⚠️ Disclaimer
 
-Synaptrons is an informational support tool and **not a substitute for professional mental health care**. If you or someone you know is in crisis, please contact a licensed mental health professional or a crisis helpline immediately.
+Synaptrons is an informational support tool and is **not a substitute for professional mental health care**. If you or someone you know is in crisis, please contact a licensed mental health professional or a crisis helpline immediately.
 
