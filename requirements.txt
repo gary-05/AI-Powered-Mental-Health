@@ -1,0 +1,18 @@
+# Core
+flask>=2.3.0
+flask-cors>=4.0.0
+sentence-transformers>=2.2.2
+faiss-cpu>=1.7.4
+pandas>=1.5.0
+numpy>=1.24.0
+torch>=2.0.0
+nltk>=3.8.0
+bcrypt>=4.0.0
+
+# Generative model (local, no API key needed)
+transformers>=4.36.0
+accelerate>=0.25.0
+
+# Optional: Groq API (much better quality, free tier)
+# Set GROQ_API_KEY env var to enable. Get key at: https://console.groq.com
+groq>=0.4.0
